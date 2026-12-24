@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#10172d">
+<title>PERIADE KIDS — Lumea 3D experimentală</title>
+<style>
+:root{--cyan:#6cf4ff;--gold:#ffd76a;--ink:#10172d;--panel:rgba(12,20,43,.88)}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#10172d;color:#fff;font-family:system-ui,Segoe UI,sans-serif}
+canvas{display:block;width:100vw;height:100vh;touch-action:none}
+#hud{position:fixed;inset:0;pointer-events:none;padding:14px;display:flex;flex-direction:column;justify-content:space-between}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.brand,.stats,.mission,#message,.help{background:var(--panel);border:1px solid #6cf4ff55;backdrop-filter:blur(8px);border-radius:16px;box-shadow:0 8px 30px #0005}
+.brand{padding:10px 14px}.brand b{letter-spacing:2px;color:var(--cyan);font-size:clamp(15px,3vw,22px)}.brand small{display:block;color:#b9c9e8;font-size:11px}
+.stats{padding:9px 13px;text-align:right;font-weight:700;font-size:14px}.stats span{color:var(--gold)}
+.bottom{display:flex;justify-content:space-between;align-items:end;gap:12px}
+.mission{max-width:min(480px,65vw);padding:11px 14px;font-size:13px;line-height:1.4}.mission strong{color:var(--gold)}
+.controls{pointer-events:auto;display:grid;grid-template-columns:repeat(3,48px);grid-template-rows:repeat(2,46px);gap:5px}
+.controls button,.action{border:1px solid #9af8ff88;background:#14284ddd;color:white;border-radius:13px;font-size:21px;font-weight:800;touch-action:none}
+.controls button:active,.action:active{background:#1b7180}
+#up{grid-column:2}#left{grid-column:1;grid-row:2}#down{grid-column:2;grid-row:2}#right{grid-column:3;grid-row:2}
+.actions{pointer-events:auto;display:flex;flex-direction:column;gap:8px}.action{font-size:12px;padding:12px 14px;min-width:100px}
+#message{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(440px,90vw);padding:22px;text-align:center;pointer-events:auto;display:none}
+#message h2{color:var(--cyan);margin:0 0 8px}#message p{line-height:1.5;color:#dce7ff}#message button{background:linear-gradient(90deg,#00a9b8,#5a72ff);border:0;color:white;padding:12px 20px;border-radius:12px;font-weight:800}
+#help{position:fixed;right:14px;top:76px;max-width:210px;padding:9px 12px;font-size:11px;color:#cbd8f2;pointer-events:none}
+@media(max-width:600px){#help{display:none}.mission{max-width:55vw;font-size:11px}.controls{grid-template-columns:repeat(3,42px);grid-template-rows:repeat(2,40px)}.controls button{font-size:18px}.action{min-width:78px;padding:10px 8px}.stats{font-size:12px}}
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="Joc 3D experimental PERIADE KIDS"></canvas>
+<div id="hud">
+ <div class="top">
+  <div class="brand"><b>PERIADE KIDS</b><small>LUMEA 3D EXPERIMENTALĂ · DEMO 1</small></div>
+  <div class="stats">Cristale: <span id="score">0 / 5</span><br>Explorator: <span id="level">01</span></div>
+ </div>
+ <div id="help" class="brand">WASD / săgeți pentru mișcare<br>Adună cristalele și găsește portalul.<br>Pe telefon: folosește săgețile.</div>
+ <div class="bottom">
+  <div class="mission"><strong>MISIUNEA 1</strong><br>Explorează insula, colectează cele 5 cristale și activează portalul luminos.</div>
+  <div style="display:flex;gap:12px;align-items:end">
+   <div class="controls">
+    <button id="up" aria-label="Sus">▲</button><button id="left" aria-label="Stânga">◀</button><button id="down" aria-label="Jos">▼</button><button id="right" aria-label="Dreapta">▶</button>
+   </div>
+   <div class="actions"><button class="action" id="interact">ACȚIONEAZĂ</button><button class="action" id="reset">REIA</button></div>
+  </div>
+ </div>
+</div>
+<div id="message"><h2 id="msgTitle">Portal activat!</h2><p id="msgText">Ai reușit!</p><button id="continue">CONTINUĂ</button></div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const scoreEl=document.getElementById('score'),modal=document.getElementById('message');
+let W=0,H=0,dpr=1,last=0,keys={},touch={},won=false;
+const world={w:12,h:12};
+const player={x:2.2,z:2.2,dir:0};
+const crystals=[{x:3.3,z:2.7},{x:8.6,z:2.1},{x:5.8,z:5.3},{x:2.3,z:8.7},{x:9.1,z:9.1}];
+let collected=new Set(),spark=0;
+const portal={x:10,z:5.8};
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}
+addEventListener('resize',resize);resize();
+function project(x,z,y=0){const s=Math.min(W/19,H/13);return {x:W/2+(x-z)*s*.72,y:H*.48+(x+z)*s*.36-y*s}}
+function poly(points,fill,stroke){ctx.beginPath();points.forEach((p,i)=>{let q=project(...p);i?ctx.lineTo(q.x,q.y):ctx.moveTo(q.x,q.y)});ctx.closePath();ctx.fillStyle=fill;ctx.fill();if(stroke){ctx.strokeStyle=stroke;ctx.stroke()}}
+function ellipse(x,z,rx,ry,color){let p=project(x,z);ctx.beginPath();ctx.ellipse(p.x,p.y,rx,ry,0,0,Math.PI*2);ctx.fillStyle=color;ctx.fill()}
+function line(a,b,color,width=2){let p=project(...a),q=project(...b);ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke()}
+function drawTree(x,z,scale=1){let p=project(x,z);ellipse(x,z,.24*scale,.11*scale,'#123b45');ctx.fillStyle='#81583d';ctx.fillRect(p.x-3*scale,p.y-25*scale,6*scale,25*scale);for(let i=0;i<3;i++){ctx.beginPath();ctx.arc(p.x,p.y-27*scale-i*11*scale,14*scale-i*2*scale,0,Math.PI*2);ctx.fillStyle=['#168d78','#1aa58b','#39c69c'][i];ctx.fill();}}
+function drawCrystal(c,i){if(collected.has(i))return;let p=project(c.x,c.z,.42+Math.sin(spark*2+i)*.08);ctx.save();ctx.translate(p.x,p.y);ctx.shadowBlur=18;ctx.shadowColor='#69faff';ctx.fillStyle='#8ffaff';ctx.beginPath();ctx.moveTo(0,-13);ctx.lineTo(9,0);ctx.lineTo(0,13);ctx.lineTo(-9,0);ctx.closePath();ctx.fill();ctx.fillStyle='#fff';ctx.beginPath();ctx.moveTo(0,-9);ctx.lineTo(3,0);ctx.lineTo(0,7);ctx.closePath();ctx.fill();ctx.restore()}
+function drawPlayer(){let p=project(player.x,player.z,.25);ellipse(player.x,player.z,.25,.12,'#102b45');ctx.save();ctx.translate(p.x,p.y);ctx.fillStyle='#ffcb73';ctx.beginPath();ctx.arc(0,-19,8,0,Math.PI*2);ctx.fill();ctx.fillStyle='#476bff';ctx.fillRect(-8,-12,16,19);ctx.fillStyle='#fff';ctx.fillRect(-6,5,5,9);ctx.fillRect(2,5,5,9);ctx.fillStyle='#17213a';ctx.fillRect(-4,-21,2,2);ctx.fillRect(3,-21,2,2);ctx.restore()}
+function drawPortal(){let p=project(portal.x,portal.z,.4),active=collected.size===5;ctx.save();ctx.translate(p.x,p.y);ctx.shadowBlur=active?30:10;ctx.shadowColor=active?'#ffe56b':'#7790b9';ctx.strokeStyle=active?'#ffe56b':'#7893b7';ctx.lineWidth=5;ctx.beginPath();ctx.ellipse(0,-18,18,28,0,0,Math.PI*2);ctx.stroke();ctx.fillStyle=active?'#ffe56b33':'#7893b722';ctx.beginPath();ctx.ellipse(0,-18,12,22,0,0,Math.PI*2);ctx.fill();ctx.restore()}
+function render(){ctx.clearRect(0,0,W,H);let g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#14264b');g.addColorStop(1,'#246b78');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ // distant stars
+ for(let i=0;i<45;i++){let x=(i*173)%W,y=(i*97)%(H*.38);ctx.fillStyle=`rgba(190,235,255,${.25+.3*Math.sin(spark+i)})`;ctx.fillRect(x,y,2,2)}
+ // island ground
+ poly([[0,0],[12,0],[12,12],[0,12]],'#277e72','#7ae7ce');
+ // checker paths
+ for(let x=0;x<12;x++)for(let z=0;z<12;z++){if((x+z)%2===0)poly([[x,z],[x+1,z],[x+1,z+1],[x,z+1]],'#2b8978')}
+ // outer water/island edge
+ for(let i=0;i<12;i++){line([i,0],[i+1,0],'#9af6e0',2);line([0,i],[0,i+1],'#9af6e0',2);line([12,i],[12,i+1],'#9af6e0',2);line([i,12],[i+1,12],'#9af6e0',2)}
+ [[1,1],[5,1],[10,1],[1,5],[10,8],[4,10],[7,10],[11,11],[6,7],[3,6]].forEach((a,i)=>drawTree(a[0],a[1],.8+(i%3)*.15));
+ // rocks
+ [[4.5,4],[7,7],[1.3,10],[10.5,3.8]].forEach(([x,z])=>{let p=project(x,z);ctx.fillStyle='#8296a7';ctx.beginPath();ctx.ellipse(p.x,p.y-5,10,7,0,0,7);ctx.fill()});
+ drawPortal();crystals.forEach(drawCrystal);drawPlayer();
+ requestAnimationFrame(render)}
+function move(dt){if(won)return;let dx=0,dz=0; if(keys.ArrowUp||keys.w||touch.up)dz-=1;if(keys.ArrowDown||keys.s||touch.down)dz+=1;if(keys.ArrowLeft||keys.a||touch.left)dx-=1;if(keys.ArrowRight||keys.d||touch.right)dx+=1;if(dx||dz){let n=Math.hypot(dx,dz);player.x=Math.max(.35,Math.min(11.65,player.x+dx/n*dt*3.1));player.z=Math.max(.35,Math.min(11.65,player.z+dz/n*dt*3.1));player.dir=Math.atan2(dz,dx)}
+ crystals.forEach((c,i)=>{if(!collected.has(i)&&Math.hypot(player.x-c.x,player.z-c.z)<.48){collected.add(i);scoreEl.textContent=collected.size+' / 5';if(collected.size===5)show('Portalul este activ!','Ai adunat toate cele 5 cristale. Mergi la portalul auriu și apasă ACȚIONEAZĂ.')}})}
+function show(title,text){document.getElementById('msgTitle').textContent=title;document.getElementById('msgText').textContent=text;modal.style.display='block'}
+function interact(){if(Math.hypot(player.x-portal.x,player.z-portal.z)<1.1){if(collected.size===5){won=true;show('MISIUNE REUȘITĂ! 🌟','Felicitări, explorator! Ai descoperit portalul. Ai terminat primul nivel PERIADE KIDS.');}else show('Portal blocat','Mai ai nevoie de '+(5-collected.size)+' cristale. Explorează insula!')}else show('Continuă explorarea','Apropie-te de portalul luminos din partea dreaptă a insulei.')}
+function reset(){player.x=2.2;player.z=2.2;collected.clear();scoreEl.textContent='0 / 5';won=false;modal.style.display='none'}
+document.getElementById('interact').onclick=interact;document.getElementById('reset').onclick=reset;document.getElementById('continue').onclick=()=>{modal.style.display='none';if(won)reset()};
+addEventListener('keydown',e=>{keys[e.key]=true;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();if(e.key===' '||e.key==='Enter')interact()});
+addEventListener('keyup',e=>keys[e.key]=false);
+['up','down','left','right'].forEach(id=>{let b=document.getElementById(id);let k={up:'up',down:'down',left:'left',right:'right'}[id];b.addEventListener('pointerdown',e=>{e.preventDefault();touch[k]=true;b.setPointerCapture(e.pointerId)});['pointerup','pointercancel','lostpointercapture'].forEach(ev=>b.addEventListener(ev,()=>touch[k]=false))});
+function loop(t){let dt=Math.min((t-last)/1000,.04)||0;last=t;spark=t/1000;move(dt);requestAnimationFrame(loop)}
+render();requestAnimationFrame(loop);
+})();
+</script>
+</body></html>
